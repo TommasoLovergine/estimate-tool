@@ -1,0 +1,180 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String           @id @default(cuid())
+  email          String           @unique
+  name           String
+  passwordHash   String
+  role           String           @default("user") // admin | user
+  isActive       Boolean          @default(true)
+  ownedEstimates Estimate[]
+  memberships    EstimateMember[]
+  comments       Comment[]
+  notifications  Notification[]     @relation("recipient")
+  actedNotifications Notification[] @relation("actor")
+  revisions      EstimateRevision[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+}
+
+model Comment {
+  id         String   @id @default(cuid())
+  body       String
+  estimateId String
+  estimate   Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  authorId   String?
+  author     User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Notification {
+  id         String    @id @default(cuid())
+  type       String    // mention | comment | share | change
+  message    String
+  userId     String
+  user       User      @relation("recipient", fields: [userId], references: [id], onDelete: Cascade)
+  actorId    String?
+  actor      User?     @relation("actor", fields: [actorId], references: [id], onDelete: SetNull)
+  estimateId String?
+  estimate   Estimate? @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+}
+
+model EstimateRevision {
+  id         String   @id @default(cuid())
+  estimateId String
+  estimate   Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  snapshot   String   // JSON of the full estimate state after the change
+  changes    String   // JSON array of human-readable change labels
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model EstimateMember {
+  id         String   @id @default(cuid())
+  role       String   @default("editor") // editor | viewer
+  estimateId String
+  estimate   Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([estimateId, userId])
+}
+
+model RoleType {
+  id          String               @id @default(cuid())
+  name        String               @unique
+  dailyRate   Float
+  allocations ResourceAllocation[]
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+}
+
+model Template {
+  id          String     @id @default(cuid())
+  name        String
+  description String?
+  estimates   Estimate[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model Estimate {
+  id          String        @id @default(cuid())
+  name        String
+  client      String
+  description String?
+  notes       String?       // post-mortem: why won / why lost / lessons learned
+  status      String        @default("draft") // draft | sent | won | lost
+  startDate   String?       // YYYY-MM-DD project kick-off
+  ownerId     String?
+  owner       User?         @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  members     EstimateMember[]
+  templateId  String?
+  template    Template?     @relation(fields: [templateId], references: [id])
+  milestones        Milestone[]
+  licenses          LicenseItem[]
+  billingMilestones BillingMilestone[]
+  comments          Comment[]
+  notifications     Notification[]
+  revisions         EstimateRevision[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model Milestone {
+  id         String     @id @default(cuid())
+  name       String
+  order      Int
+  estimateId String
+  estimate   Estimate   @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  activities Activity[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+}
+
+model Activity {
+  id          String               @id @default(cuid())
+  name        String
+  description String?
+  order       Int
+  isOptional    Boolean              @default(false)
+  ganttOffset   Int?
+  ganttDuration Int?
+  milestoneId   String
+  milestone   Milestone            @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  allocations ResourceAllocation[]
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+}
+
+model ResourceAllocation {
+  id         String   @id @default(cuid())
+  days       Float
+  roleTypeId String
+  roleType   RoleType @relation(fields: [roleTypeId], references: [id])
+  activityId String
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model BillingMilestone {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  percentage  Float?
+  fixedAmount Float?
+  dueDate     String?  // YYYY-MM-DD
+  order       Int
+  estimateId  String
+  estimate    Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model LicenseItem {
+  id         String   @id @default(cuid())
+  partner    String
+  product    String
+  isOptional Boolean  @default(false)
+  quantity   Int      @default(1)
+  unitPrice  Float
+  margin     Float    @default(0) // percentage 0-100
+  estimateId String
+  estimate   Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
